@@ -20,7 +20,9 @@
 #   agent-switch on <id>
 #       Mount <id>'s container (unmounting every other agent), ensure it is registered.
 #   agent-switch off [id]
-#       Unmount <id>'s container, or all of them (back to Jarvis-only mode).
+#       Unmount <id>'s container and unregister it from the OpenClaw config
+#       (hidden from the UI until the next 'on'), or all of them (back to
+#       Jarvis-only mode).
 #   agent-switch status [id]
 #       Show agents, mount state, sizes, and registered paths.
 #   agent-switch list
@@ -169,6 +171,15 @@ register_agent() {
   return 0
 }
 
+# remove an agent's config entry so it disappears from the UI until turned on
+unregister_agent() {
+  local id="$1"
+  if jq -e --arg a "$id" '.agents.entries | has($a)' "$OPENCLAW_JSON" >/dev/null 2>&1; then
+    openclaw config unset "agents.entries.$id" >/dev/null 2>&1 \
+      && log "unregistered '$id' — hidden from the UI until 'agent-switch on $id'"
+  fi
+}
+
 # --- commands ------------------------------------------------------------------
 
 cmd_init() {
@@ -291,11 +302,13 @@ cmd_off() {
   if [[ -n "$id" ]]; then
     valid_id "$id" || die "invalid agent id '$id'"
     unmount_vol "$id"
+    unregister_agent "$id"
     return 0
   fi
   local a any=0
   for a in $(list_agents); do
     if is_mounted "$a"; then unmount_vol "$a"; any=1; fi
+    unregister_agent "$a"
   done
   [[ $any -eq 0 ]] && log "nothing mounted — Jarvis-only mode"
   return 0
