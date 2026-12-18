@@ -105,6 +105,9 @@ mount_vol() {
   vc --text --mount "$vc" "$mnt" \
      --keyfiles="$kf" --non-interactive --use-dummy-sudo-password "${extra[@]}"
 
+  # the FS was formatted by root; make it writable for the user (and the gateway)
+  sudo chown -R "$(id -un):$(id -gn)" "$mnt" 2>/dev/null || true
+
   if [[ -n "$stash" ]]; then
     shopt -s nullglob
     for f in "$stash"/*; do
@@ -176,7 +179,7 @@ cmd_init() {
   mkdir -p "$AGENTS_DIR"
   if [[ ! -d "$MNT_ROOT" ]]; then
     sudo mkdir -p "$MNT_ROOT"
-    sudo chown "$USER:$USER" "$MNT_ROOT"
+    sudo chown "$(id -un):$(id -gn)" "$MNT_ROOT"
   fi
 
   local vc kf pw_file
