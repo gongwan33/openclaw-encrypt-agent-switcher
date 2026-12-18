@@ -1,0 +1,10 @@
+# runtime-generated agent artifacts (keep out of git)
+*.vc
+*.keyfile
+*.pass
+*.hdr
+*.bak
+
+# common secret patterns
+.env
+*.token
