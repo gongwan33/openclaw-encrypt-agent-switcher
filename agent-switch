@@ -50,12 +50,22 @@ vc_key()  { printf '%s/%s.keyfile' "$AGENTS_DIR" "$1"; }
 vc_pass() { printf '%s/%s.pass'    "$AGENTS_DIR" "$1"; }
 vc_mnt()  { printf '%s/%s'         "$MNT_ROOT"   "$1"; }
 
-# run veracrypt, escalating with sudo when not root (prompts once, cached 15 min)
-vc() {
-  if [[ $EUID -eq 0 ]]; then veracrypt "$@"
-  else sudo veracrypt "$@"
+# run a command as root: prefer cached sudo, fall back to pkexec in headless
+# contexts (e.g. gateway sessions) where sudo cannot prompt for a password
+priv() {
+  if [[ $EUID -eq 0 ]]; then
+    "$@"
+  elif sudo -n true 2>/dev/null; then
+    sudo "$@"
+  elif command -v pkexec >/dev/null 2>&1; then
+    pkexec "$@"
+  else
+    sudo "$@"
   fi
 }
+
+# run veracrypt escalated (prompts once via sudo/pkexec when not root)
+vc() { priv veracrypt "$@"; }
 
 is_mounted() { mountpoint -q "$(vc_mnt "$1")"; }
 
@@ -85,7 +95,7 @@ mount_vol() {
     return 0
   fi
 
-  mkdir -p "$mnt" 2>/dev/null || sudo mkdir -p "$mnt"
+  mkdir -p "$mnt" 2>/dev/null || priv mkdir -p "$mnt"
 
   # Stash anything sitting in the (otherwise empty) mount point — e.g. files the
   # gateway created while the container was unmounted — and merge it back in.
@@ -106,7 +116,7 @@ mount_vol() {
      --keyfiles="$kf" --non-interactive --use-dummy-sudo-password "${extra[@]}"
 
   # the FS was formatted by root; make it writable for the user (and the gateway)
-  sudo chown -R "$(id -un):$(id -gn)" "$mnt" 2>/dev/null || true
+  priv chown -R "$(id -un):$(id -gn)" "$mnt" 2>/dev/null || warn "chown on $mnt failed — files may stay root-owned"
 
   if [[ -n "$stash" ]]; then
     shopt -s nullglob
@@ -139,7 +149,7 @@ unmount_vol() {
   warn "normal unmount failed (probably busy); trying force ..."
   if vc --text --unmount "$mnt" --force; then
     log "force-unmounted '$id'"
-  elif sudo umount -l "$mnt"; then
+  elif priv umount -l "$mnt"; then
     warn "lazy-detached '$mnt' — open file handles keep writing to the old instance;"
     warn "stray files are merged back into the container on the next mount."
   else
@@ -178,8 +188,8 @@ cmd_init() {
 
   mkdir -p "$AGENTS_DIR"
   if [[ ! -d "$MNT_ROOT" ]]; then
-    sudo mkdir -p "$MNT_ROOT"
-    sudo chown "$(id -un):$(id -gn)" "$MNT_ROOT"
+    priv mkdir -p "$MNT_ROOT"
+    priv chown "$(id -un):$(id -gn)" "$MNT_ROOT"
   fi
 
   local vc kf pw_file
